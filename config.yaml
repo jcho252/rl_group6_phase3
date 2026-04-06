@@ -1,0 +1,205 @@
+# AISE 4030 - RL Project Phase 3: Smart Building Climate Control
+# Configuration file for DQN (baseline) and PPO (advanced) algorithms
+# Group 6
+
+# ENVIRONMENT CONFIGURATION
+environment:
+  name: "SmartBuildingClimateControl"
+  type: "custom_gymnasium"
+
+  # Simulation parameters
+  simulation_step_size: 300  # seconds (5 minutes per step)
+  episode_duration: 86400    # seconds (24 hours)
+
+  # State space configuration
+  state:
+    observation_shape: [5]  # [T_in, T_out, occ, time, a_t-1]
+    state_variables:
+      - "indoor_temperature"      # T_in (°C)
+      - "outdoor_temperature"     # T_out (°C)
+      - "occupancy_level"         # occ (0-1)
+      - "time_of_day"             # time (0-1)
+      - "previous_hvac_action"    # a_t-1 (-1 to 1)
+    observation_dtype: "float32"
+    state_bounds:
+      indoor_temp: [15.0, 30.0]    # °C
+      outdoor_temp: [-10.0, 40.0]  # °C
+      occupancy: [0.0, 1.0]        # normalized
+      time: [0.0, 1.0]             # normalized
+      prev_action: [-1.0, 1.0]     # normalized
+
+  # Action space configuration
+  action:
+    space_type: "discrete"
+    num_actions: 5
+    action_mapping:
+      0: "full_cool"    # a = -1.0
+      1: "low_cool"     # a = -0.5
+      2: "idle"         # a = 0.0
+      3: "low_heat"     # a = 0.5
+      4: "full_heat"    # a = 1.0
+
+  # Reward function weights (from Phase 1 MDP formulation)
+  reward:
+    comfort_min: 21.0        # °C lower bound
+    comfort_max: 24.0        # °C upper bound
+    comfort_setpoint: 22.5   # °C ideal target
+
+    # Reward weights (matched to Phase 1)
+    w_soft: 1.0         # Soft comfort penalty weight
+    w_hard: 10.0        # Hard comfort violation penalty weight
+    w_energy: 1.0       # Energy usage penalty weight
+    w_smoothness: 0.5   # Smoothness penalty weight
+
+    # Time-of-use energy pricing ($/kWh)
+    pricing_profile:
+      - hour: 0
+        price: 0.10     # Off-peak (midnight - 6am)
+      - hour: 6
+        price: 0.15     # Mid-peak (6am - 9am)
+      - hour: 9
+        price: 0.25     # Peak (9am - 9pm)
+      - hour: 21
+        price: 0.15     # Mid-peak (9pm - midnight)
+
+  # Stochastic environment parameters
+  stochasticity:
+    outdoor_temp_noise: 0.5      # std dev (°C)
+    occupancy_randomness: 0.1    # std dev
+    hvac_efficiency_noise: 0.05  # std dev
+
+  # Discount factor (high value reflects building thermal inertia)
+  gamma: 0.99
+
+  baseline_thermostat: "rule_based_simple"
+
+
+# DQN ALGORITHM CONFIGURATION (Baseline)
+dqn:
+  network_type: "mlp"
+
+  # Neural network architecture
+  hidden_layers: [128, 128]
+  activation: "relu"
+  output_activation: "linear"
+
+  # Training hyperparameters
+  learning_rate: 0.001
+  optimizer: "adam"
+  loss_function: "mse"
+
+  # Experience replay
+  replay_buffer_size: 100000
+  batch_size: 32
+  update_frequency: 4       # Update network every 4 steps
+
+  # Target network
+  target_network_update_frequency: 1000  # steps
+  tau: 1.0                  # Hard update (full copy)
+
+  # Exploration
+  epsilon_start: 1.0
+  epsilon_end: 0.01
+  epsilon_decay: 0.995      # Multiplicative decay per episode
+  epsilon_schedule: "exponential"
+
+  # Variants (disabled for baseline)
+  use_double_dqn: false
+  use_dueling: false
+
+
+# PPO ALGORITHM CONFIGURATION (Advanced)
+ppo:
+  network_type: "actor_critic"
+
+  # Neural network architecture (shared backbone)
+  hidden_layers: [128, 128]
+  activation: "relu"
+
+  # Training hyperparameters
+  learning_rate: 0.0003
+  optimizer: "adam"
+
+  # PPO-specific
+  n_steps: 288              # Rollout length = 1 full episode (24h / 5min)
+  batch_size: 64
+  n_epochs: 10              # Policy update passes per rollout
+  clip_range: 0.2           # PPO-CLIP epsilon
+  value_loss_coef: 0.1      # Reduced so critic does not dominate actor gradient
+  max_grad_norm: 0.5        # Gradient clipping threshold
+
+  # GAE advantage estimation
+  gae_lambda: 0.95          # lambda=0.95 balances bias/variance
+
+  # Reward scaling: divides raw env rewards before storing in rollout buffer.
+  # Brings returns from ~-75000/episode to ~-75/episode so the critic MSE
+  # loss is numerically stable and does not dominate the actor gradient.
+  reward_scale: 0.001
+
+  # Entropy annealing (exploration schedule for PPO)
+  entropy_coef: 0.05        # Higher initial entropy to prevent policy collapse
+  entropy_coef_end: 0.001   # Minimum entropy coefficient
+  entropy_decay: 0.9995     # Slower decay — retain exploration longer
+
+
+# TRAINING CONFIGURATION
+training:
+  device: "auto"    # "auto" (GPU if available), "cpu", "cuda", "mps"
+
+  # Episode limits
+  # DQN needs ~1000 episodes because replay buffer (100k) fills around episode 347
+  # PPO needs ~500 episodes (learns from episode 1, no warmup required)
+  num_episodes: 1000
+  max_steps_per_episode: 288  # 24 hours / 5 min = 288 steps
+
+  # Evaluation
+  eval_frequency: 100   # Evaluate every N episodes
+  eval_episodes: 50     # Episodes per evaluation (Phase 3 requires >= 50)
+
+  # Checkpointing
+  save_frequency: 100   # Save model every N episodes
+
+  # Logging
+  log_frequency: 1      # Log metrics every episode
+
+  # Random seed for reproducibility
+  seed: 42
+
+
+# PATHS — DQN
+dqn_paths:
+  results_dir: "dqn_results"
+  models_dir: "dqn_results/models"
+  logs_dir: "dqn_results/logs"
+  data_dir: "dqn_results/data"
+  checkpoint_dir: "dqn_results/checkpoints"
+
+# PATHS — PPO
+ppo_paths:
+  results_dir: "ppo_results"
+  models_dir: "ppo_results/models"
+  logs_dir: "ppo_results/logs"
+  data_dir: "ppo_results/data"
+  checkpoint_dir: "ppo_results/checkpoints"
+
+# PATHS — Shared comparison output
+comparison_paths:
+  results_dir: "comparison_results"
+
+
+# EVALUATION CONFIGURATION
+evaluation:
+  eval_episodes: 50
+  render: false
+  save_trajectories: false
+  metrics:
+    - "cumulative_reward"
+    - "comfort_violation_rate"
+    - "energy_cost"
+    - "temperature_rmse"
+
+# DEPLOYMENT CONFIGURATION
+deployment:
+  dqn_model_path: "dqn_results/models/final_model.pth"
+  ppo_model_path: "ppo_results/models/final_model.pth"
+  deterministic: true

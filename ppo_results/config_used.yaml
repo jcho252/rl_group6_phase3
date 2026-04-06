@@ -1,0 +1,139 @@
+environment:
+  name: SmartBuildingClimateControl
+  type: custom_gymnasium
+  simulation_step_size: 300
+  episode_duration: 86400
+  state:
+    observation_shape:
+    - 5
+    state_variables:
+    - indoor_temperature
+    - outdoor_temperature
+    - occupancy_level
+    - time_of_day
+    - previous_hvac_action
+    observation_dtype: float32
+    state_bounds:
+      indoor_temp:
+      - 15.0
+      - 30.0
+      outdoor_temp:
+      - -10.0
+      - 40.0
+      occupancy:
+      - 0.0
+      - 1.0
+      time:
+      - 0.0
+      - 1.0
+      prev_action:
+      - -1.0
+      - 1.0
+  action:
+    space_type: discrete
+    num_actions: 5
+    action_mapping:
+      0: full_cool
+      1: low_cool
+      2: idle
+      3: low_heat
+      4: full_heat
+  reward:
+    comfort_min: 21.0
+    comfort_max: 24.0
+    comfort_setpoint: 22.5
+    w_soft: 1.0
+    w_hard: 10.0
+    w_energy: 1.0
+    w_smoothness: 0.5
+    pricing_profile:
+    - hour: 0
+      price: 0.1
+    - hour: 6
+      price: 0.15
+    - hour: 9
+      price: 0.25
+    - hour: 21
+      price: 0.15
+  stochasticity:
+    outdoor_temp_noise: 0.5
+    occupancy_randomness: 0.1
+    hvac_efficiency_noise: 0.05
+  gamma: 0.99
+  baseline_thermostat: rule_based_simple
+dqn:
+  network_type: mlp
+  hidden_layers:
+  - 128
+  - 128
+  activation: relu
+  output_activation: linear
+  learning_rate: 0.001
+  optimizer: adam
+  loss_function: mse
+  replay_buffer_size: 100000
+  batch_size: 32
+  update_frequency: 4
+  target_network_update_frequency: 1000
+  tau: 1.0
+  epsilon_start: 1.0
+  epsilon_end: 0.01
+  epsilon_decay: 0.995
+  epsilon_schedule: exponential
+  use_double_dqn: false
+  use_dueling: false
+ppo:
+  network_type: actor_critic
+  hidden_layers:
+  - 128
+  - 128
+  activation: relu
+  learning_rate: 0.0003
+  optimizer: adam
+  n_steps: 288
+  batch_size: 64
+  n_epochs: 10
+  clip_range: 0.2
+  value_loss_coef: 0.1
+  max_grad_norm: 0.5
+  gae_lambda: 0.95
+  reward_scale: 0.001
+  entropy_coef: 0.05
+  entropy_coef_end: 0.001
+  entropy_decay: 0.9995
+training:
+  device: auto
+  num_episodes: 1000
+  max_steps_per_episode: 288
+  eval_frequency: 100
+  eval_episodes: 50
+  save_frequency: 100
+  log_frequency: 1
+  seed: 42
+dqn_paths:
+  results_dir: dqn_results
+  models_dir: dqn_results/models
+  logs_dir: dqn_results/logs
+  data_dir: dqn_results/data
+  checkpoint_dir: dqn_results/checkpoints
+ppo_paths:
+  results_dir: ppo_results
+  models_dir: ppo_results/models
+  logs_dir: ppo_results/logs
+  data_dir: ppo_results/data
+  checkpoint_dir: ppo_results/checkpoints
+comparison_paths:
+  results_dir: comparison_results
+evaluation:
+  eval_episodes: 50
+  render: false
+  save_trajectories: false
+  metrics:
+  - cumulative_reward
+  - comfort_violation_rate
+  - energy_cost
+  - temperature_rmse
+deployment:
+  dqn_model_path: dqn_results/models/final_model.pth
+  ppo_model_path: ppo_results/models/final_model.pth
+  deterministic: true
